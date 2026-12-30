@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Секретное сообщение ❤️</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://w3.org' viewBox='0 0 100 100'><text y='.9em' font-size='90'>❤️</text></svg>" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: #000000;
+      color: #ffffff;
+      font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    /* ЭТАП 1: Экран терминала */
+    #terminal {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 10;
+      transition: opacity 0.4s ease;
+    }
+
+    .terminal-box {
+      width: 100%;
+      max-width: 420px;
+    }
+
+    .line {
+      font-size: clamp(13px, 3.6vw, 15px);
+      line-height: 1.65;
+      margin-bottom: 8px;
+      min-height: 1.65em;
+      word-break: break-word;
+    }
+
+    .sys-tag {
+      color: #ff2a55;
+      font-weight: 700;
+    }
+
+    .sys-text {
+      color: #ffb3c1;
+    }
+
+    .stat-tag {
+      color: #7a7a7a;
+    }
+
+    .stat-ok {
+      color: #00ff66;
+      font-weight: 700;
+      text-shadow: 0 0 8px rgba(0, 255, 102, 0.5);
+    }
+
+    .msg-line {
+      margin-top: 22px;
+      color: #ffffff;
+      text-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+    }
+
+    .cursor {
+      display: inline-block;
+      width: 8px;
+      height: 15px;
+      background: #ff2a55;
+      vertical-align: middle;
+      margin-left: 4px;
+    }
+
+    #controls {
+      margin-top: 20px;
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 0.45s ease, transform 0.45s ease;
+      pointer-events: none;
+    }
+
+    #controls.show {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .secret-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 14px 22px;
+      background-color: #4a0416;
+      border: 1px solid #ff2a55;
+      border-radius: 4px;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: clamp(12px, 3.4vw, 14px);
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      cursor: pointer;
+      box-shadow: 0 0 18px rgba(255, 42, 85, 0.3);
+      transition: background-color 0.2s ease, box-shadow 0.2s ease, transform 0.12s ease;
+    }
+
+    .secret-btn:active {
+      transform: scale(0.97);
+      background-color: #690720;
+    }
+
+    .hint-text {
+      margin-top: 14px;
+      font-size: 12px;
+      color: #6e6e6e;
+    }
+
+    /* ЭТАП 2-3: Canvas */
+    #heartCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      display: block;
+      z-index: 1;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Этап 1: Терминал -->
+  <div id="terminal">
+    <div class="terminal-box">
+      <div class="line" id="line1"></div>
+      <div class="line" id="line2"></div>
+      <div class="line msg-line" id="line3"></div>
+
+      <div id="controls">
+        <button class="secret-btn" id="openBtn">🔒 СЕКРЕТНОЕ СООБЩЕНИЕ</button>
+        <div class="hint-text">(или просто нажми в любом месте)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Этап 2 и 3: Отрисовка сердца и вау-эффектов -->
+  <canvas id="heartCanvas"></canvas>
+
+  <script>
+    const PHRASES = [
+      "I love you", "Я тебя люблю", "Seni seviyorum", "Ich liebe dich",
+      "Te amo", "사랑해", "愛してる", "Je t'aime", "Ti amo",
+      "Eu te amo", "Jag älskar dig", "Kocham cię", "Σ' αγαπώ",
+      "Anh yêu em", "Aku cinta kamu", "Я тебе кохаю"
+    ];
+
+    const CONTOUR_PHRASES = [
+      "I love you", "Te amo", "사랑해", "Je t'aime", "Ti amo",
+      "愛してる", "Я люблю", "Kocham cię", "Eu te amo", "Σ' αγαπώ",
+      "Anh yêu em", "Я кохаю"
+    ];
+
+    const COLORS = ["#ff2a55", "#ff758f", "#ffb3c1", "#ffffff"];
+
+    const terminalEl = document.getElementById('terminal');
+    const controlsEl = document.getElementById('controls');
+    const canvas = document.getElementById('heartCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+
+    let isStarted = false;
+    let terminalReady = false;
+    let startTime = 0;
+
+    let words = [];
+    let sparks = [];
+    let heartScale = 1;
+    let centerX = 0;
+    let centerY = 0;
+    let maxRevealTime = 0;
+    let lastBeatIndex = -1;
+
+    const pointer = { x: -9999, y: -9999, active: false };
+
+    function resizeCanvas() {
+      dpr = Math.min(window.devicePixelRatio || 1, 3);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      if (isStarted) {
+        buildHeartData();
+      }
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    let cursorVisible = true;
+    setInterval(() => {
+      cursorVisible = !cursorVisible;
+      const cur = document.querySelector('.cursor');
+      if (cur) cur.style.opacity = cursorVisible ? '1' : '0';
+    }, 450);
+
+    function typeWriter(elId, prefixHtml, text, textClass, speed = 28) {
+      return new Promise((resolve) => {
+        const el = document.getElementById(elId);
+        let idx = 0;
+        const interval = setInterval(() => {
+          idx++;
+          const current = text.slice(0, idx);
+          el.innerHTML = `${prefixHtml}<span class="${textClass}">${current}</span><span class="cursor"></span>`;
+          if (idx >= text.length) {
+            clearInterval(interval);
+            el.innerHTML = `${prefixHtml}<span class="${textClass}">${text}</span>`;
+            resolve();
+          }
+        }, speed);
+      });
+    }
+
+    async function playTerminalSequence() {
+      await typeWriter('line1', '<span class="sys-tag">[system]</span> ', 'Initializing heart.PROTOCOL_v2.0...', 'sys-text', 26);
+      await new Promise(r => setTimeout(r, 180));
+      await typeWriter('line2', '<span class="stat-tag">[status]</span> ', 'READY', 'stat-ok', 45);
+      await new Promise(r => setTimeout(r, 200));
+      await typeWriter('line3', '', '> Секретное сообщение для тебя, открой его', '', 26);
+
+      controlsEl.classList.add('show');
+      terminalReady = true;
+    }
+
+    playTerminalSequence();
+
+    // 3. Романтичный эмбиент-синтезатор (4 аккорда: Am7 -> Fmaj7 -> Cmaj7 -> G6)
+    function startAmbientPiano() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const actx = new AudioCtx();
+        if (actx.state === 'suspended') {
+          actx.resume();
+        }
+
+        // Тёплый мастер-фильтр и мягкий реверб-дилей
+        const masterGain = actx.createGain();
+        masterGain.gain.value = 0.22;
+
+        const lowpass = actx.createBiquadFilter();
+        lowpass.type = 'lowpass';
+        lowpass.frequency.value = 1150;
+
+        const delay = actx.createDelay();
+        delay.delayTime.value = 0.36;
+        const feedback = actx.createGain();
+        feedback.gain.value = 0.32;
+
+        delay.connect(feedback);
+        feedback.connect(delay);
+
+        lowpass.connect(masterGain);
+        lowpass.connect(delay);
+        delay.connect(masterGain);
+        masterGain.connect(actx.destination);
+
+        // 4 романтичных аккорда (в Гц)
+        const progression = [
+          [220.00, 261.63, 329.63, 392.00, 493.88], // Am9
+          [174.61, 220.00, 261.63, 329.63, 392.00], // Fmaj9
+          [130.81, 196.00, 246.94, 293.66, 329.63], // Cmaj9
+          [196.00, 246.94, 293.66, 329.63, 440.00]  // G6/9
+        ];
+
+        let chordStep = 0;
+
+        function playChord(notes) {
+          const now = actx.currentTime;
+          notes.forEach((freq, i) => {
+            // Мягкое перебирание нот (арпеджио-пад)
+            const noteStart = now + i * 0.24;
+            const duration = 3.4;
+
+            const osc1 = actx.createOscillator();
+            const osc2 = actx.createOscillator();
+            const noteGain = actx.createGain();
+
+            osc1.type = 'sine';
+            osc2.type = 'triangle';
+            osc1.frequency.value = freq;
+            osc2.frequency.value = freq * 1.002; // лёгкий хорус
+
+            const amp = i === 0 ? 0.22 : 0.13;
+            noteGain.gain.setValueAtTime(0.0001, noteStart);
+            noteGain.gain.linearRampToValueAtTime(amp, noteStart + 0.35);
+            noteGain.gain.exponentialRampToValueAtTime(0.0001, noteStart + duration);
+
+            osc1.connect(noteGain);
+            osc2.connect(noteGain);
+            noteGain.connect(lowpass);
+
+            osc1.start(noteStart);
+            osc2.start(noteStart);
+            osc1.stop(noteStart + duration + 0.05);
+            osc2.stop(noteStart + duration + 0.05);
+          });
+        }
+
+        playChord(progression[0]);
+        chordStep = 1;
+
+        setInterval(() => {
+          playChord(progression[chordStep % progression.length]);
+          chordStep++;
+        }, 3200);
+      } catch (e) {}
+    }
+
+    // Проверка наличия music.mp3 без ошибки 404 в консоли при запуске
+    async function initAudio() {
+      try {
+        const res = await fetch('music.mp3', { method: 'HEAD' });
+        if (res.ok) {
+          const audio = new Audio('music.mp3');
+          audio.loop = true;
+          audio.volume = 0.85;
+          await audio.play();
+          return;
+        }
+      } catch (e) {}
+      startAmbientPiano();
+    }
+
+    function launchHeart() {
+      if (!terminalReady || isStarted) return;
+      isStarted = true;
+
+      initAudio();
+
+      terminalEl.style.opacity = '0';
+      setTimeout(() => {
+        terminalEl.style.display = 'none';
+      }, 400);
+
+      buildHeartData();
+      startTime = performance.now();
+      requestAnimationFrame(renderLoop);
+    }
+
+    document.addEventListener('pointerdown', (e) => {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.active = true;
+      if (!isStarted) {
+        launchHeart();
+      } else {
+        spawnTouchBurst(e.clientX, e.clientY);
+      }
+    });
+
+    document.addEventListener('pointermove', (e) => {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.active = true;
+    });
+
+    document.addEventListener('pointerup', () => {
+      pointer.active = false;
+    });
+
+    // Параметрическое уравнение сердца
+    function heartPoint(t, scale, cx, cy) {
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+      return {
+        x: cx + x * scale,
+        y: cy + y * scale
+      };
+    }
+
+    // Проверка попадания точки (px, py) внутрь контурного полигона сердца
+    function pointInPolygon(px, py, poly) {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i].x, yi = poly[i].y;
+        const xj = poly[j].x, yj = poly[j].y;
+        const intersect = ((yi > py) !== (yj > py)) &&
+          (px < (xj - xi) * (py - yi) / ((yj - yi) || 1e-9) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    // Построение сердца:
+    // 1) Контур с равным шагом по длине дуги (Arc-Length)
+    // 2) Строгая горизонтальная сетка внутри без единого наложения
+    function buildHeartData() {
+      words = [];
+      const isMobile = width < 600;
+
+      // Около 85% ширины смартфона
+      const targetWidth = isMobile ? width * 0.85 : Math.min(width * 0.64, height * 0.72);
+      heartScale = targetWidth / 32;
+
+      centerX = width / 2;
+      centerY = height * 0.455;
+
+      const fontSize = isMobile ? 10 : 12;
+      const contourFontSize = isMobile ? 10 : 11.5;
+
+      // 1. ВНЕШНИЙ КОНТУР С РАВНЫМ ШАГОМ ПО ДЛИНЕ ДУГИ
+      // Вычисляем точки правой половины от верхней ложбинки (t = 0) до острия (t = PI)
+      const samples = 800;
+      const halfArc = [{ t: 0, len: 0, ...heartPoint(0, heartScale, centerX, centerY) }];
+      let totalHalfLen = 0;
+
+      for (let i = 1; i <= samples; i++) {
+        const t = (i / samples) * Math.PI;
+        const pt = heartPoint(t, heartScale, centerX, centerY);
+        const prev = halfArc[i - 1];
+        totalHalfLen += Math.hypot(pt.x - prev.x, pt.y - prev.y);
+        halfArc.push({ t, len: totalHalfLen, x: pt.x, y: pt.y });
+      }
+
+      // Желаемый шаг по дуге между словами контура (чтобы слова не наезжали друг на друга)
+      const desiredArcStep = isMobile ? 46 : 56;
+      const numIntervals = Math.max(8, Math.round(totalHalfLen / desiredArcStep));
+      const actualStep = totalHalfLen / numIntervals;
+
+      const contourItems = [];
+      let sampleCursor = 0;
+
+      for (let k = 0; k <= numIntervals; k++) {
+        const targetLen = k * actualStep;
+        while (sampleCursor < halfArc.length - 1 && halfArc[sampleCursor].len < targetLen) {
+          sampleCursor++;
+        }
+        const tRight = halfArc[sampleCursor].t;
+        const ptRight = heartPoint(tRight, heartScale, centerX, centerY);
+        contourItems.push({ x: ptRight.x, y: ptRight.y, order: k });
+
+        // Зеркальная левая сторона (исключаем общие точки t=0 и t=PI)
+        if (k > 0 && k < numIntervals) {
+          const tLeft = 2 * Math.PI - tRight;
+          const ptLeft = heartPoint(tLeft, heartScale, centerX, centerY);
+          contourItems.push({ x: ptLeft.x, y: ptLeft.y, order: k });
+        }
+      }
+
+      contourItems.forEach((item, idx) => {
+        const text = CONTOUR_PHRASES[idx % CONTOUR_PHRASES.length];
+        words.push({
+          text,
+          x: item.x,
+          y: item.y,
+          fontSize: contourFontSize,
+          color: item.order % 3 === 0 ? '#ffffff' : '#ff2a55',
+          isContour: true,
+          revealDelay: 200 + item.order * 55,
+          phase: Math.random() * Math.PI * 2,
+          ampX: 0.65,
+          ampY: 0.65,
+          offsetX: 0,
+          offsetY: 0,
+          glowBoost: 0
+        });
+      });
+
+      const contourFinishTime = 200 + numIntervals * 55 + 150;
+
+      // 2. ВНУТРЕННЕЕ ЗАПОЛНЕНИЕ: СТРОГАЯ ГОРИЗОНТАЛЬНАЯ СЕТКА БЕЗ НАЛОЖЕНИЙ
+      // Строим внутренний многоугольник сердца с отступом внутрь от контурной цепочки слов
+      const innerScale = heartScale * (isMobile ? 0.78 : 0.81);
+      const innerPoly = [];
+      const polySteps = 240;
+      for (let i = 0; i < polySteps; i++) {
+        const t = (i / polySteps) * Math.PI * 2;
+        innerPoly.push(heartPoint(t, innerScale, centerX, centerY));
+      }
+
+      // Находим точные верхнюю и нижнюю границы внутреннего полигона
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const p of innerPoly) {
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+
+      // Фиксированный вертикальный шаг строк (16-18px)
+      const rowStepY = isMobile ? 16.5 : 18;
+      const horizontalGap = 10; // строго +10px к ширине фразы
+      const halfTextH = fontSize * 0.45;
+
+      // Охранная зона строго вокруг центрального имени "Аделя ❤️"
+      const nameY = centerY + heartScale * 1.15;
+      const nameGuardHalfW = isMobile ? 74 : 98;
+      const nameGuardHalfH = isMobile ? 22 : 28;
+
+      ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+
+      let phraseCounter = 0;
+      let rowIdx = 0;
+
+      for (let y = minY + halfTextH + 2; y <= maxY - halfTextH; y += rowStepY) {
+        // Находим все X внутри innerPoly на уровне верхней и нижней кромки строки
+        const scanStart = centerX - 16 * innerScale;
+        const scanEnd = centerX + 16 * innerScale;
+        const scanStep = 1.5;
+
+        // Разбиваем строку на допустимые горизонтальные интервалы (в верхней части сердца их 2 — левая и правая доли)
+        const intervals = [];
+        let curStart = null;
+
+        for (let x = scanStart; x <= scanEnd; x += scanStep) {
+          const insideRow =
+            pointInPolygon(x, y - halfTextH, innerPoly) &&
+            pointInPolygon(x, y + halfTextH, innerPoly);
+
+          // Исключаем центральную охранную зону под имя "Аделя ❤️"
+          const insideNameGuard =
+            Math.abs(x - centerX) < nameGuardHalfW &&
+            Math.abs(y - nameY) < nameGuardHalfH;
+
+          const valid = insideRow && !insideNameGuard;
+
+          if (valid && curStart === null) {
+            curStart = x;
+          } else if (!valid && curStart !== null) {
+            intervals.push([curStart, x - scanStep]);
+            curStart = null;
+          }
+        }
+        if (curStart !== null) {
+          intervals.push([curStart, scanEnd]);
+        }
+
+        // Заполняем каждый допустимый отрезок строки слева направо без единого пересечения
+        intervals.forEach(([xLeft, xRight]) => {
+          const availableWidth = xRight - xLeft;
+          if (availableWidth < 30) return;
+
+          // Сначала подбираем все фразы, которые целиком помещаются в отрезок
+          const rowWords = [];
+          let usedWidth = 0;
+          let attempts = 0;
+
+          while (attempts < PHRASES.length) {
+            const candidate = PHRASES[(phraseCounter + attempts) % PHRASES.length];
+            const wWidth = ctx.measureText(candidate).width;
+            const needed = (rowWords.length === 0) ? wWidth : (wWidth + horizontalGap);
+
+            if (usedWidth + needed <= availableWidth) {
+              rowWords.push({ text: candidate, width: wWidth });
+              usedWidth += needed;
+              phraseCounter = (phraseCounter + attempts + 1) % PHRASES.length;
+              attempts = 0;
+            } else {
+              attempts++;
+            }
+          }
+
+          // Центрируем собранный ряд внутри доступного отрезка для идеальной симметрии
+          let cursorX = xLeft + (availableWidth - usedWidth) / 2;
+
+          rowWords.forEach((item, wIdx) => {
+            const wordCenterX = cursorX + item.width / 2;
+            const color = COLORS[(rowIdx + wIdx) % COLORS.length];
+
+            words.push({
+              text: item.text,
+              x: wordCenterX,
+              y,
+              fontSize,
+              color,
+              isContour: false,
+              revealDelay: contourFinishTime + rowIdx * 55 + wIdx * 28,
+              phase: Math.random() * Math.PI * 2,
+              ampX: 0.75 + Math.random() * 0.45,
+              ampY: 0.75 + Math.random() * 0.45,
+              offsetX: 0,
+              offsetY: 0,
+              glowBoost: 0
+            });
+
+            cursorX += item.width + horizontalGap;
+          });
+        });
+
+        rowIdx++;
+      }
+
+      maxRevealTime = words.reduce((max, w) => Math.max(max, w.revealDelay), 0) + 500;
+    }
+
+    function spawnHeartSparks(count = 14) {
+      for (let i = 0; i < count; i++) {
+        const t = Math.random() * Math.PI * 2;
+        const pt = heartPoint(t, heartScale * 1.02, centerX, centerY);
+        const angle = Math.atan2(pt.y - centerY, pt.x - centerX) + (Math.random() - 0.5) * 0.5;
+        const speed = 0.6 + Math.random() * 1.5;
+        sparks.push({
+          x: pt.x,
+          y: pt.y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 0.25,
+          size: 1.5 + Math.random() * 2,
+          alpha: 0.95,
+          color: Math.random() > 0.35 ? '#ff2a55' : '#ffb3c1'
+        });
+      }
+    }
+
+    function spawnTouchBurst(tx, ty) {
+      for (let i = 0; i < 14; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 1 + Math.random() * 2.6;
+        sparks.push({
+          x: tx,
+          y: ty,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          size: 1.8 + Math.random() * 2,
+          alpha: 1,
+          color: Math.random() > 0.4 ? '#ff2a55' : '#ffffff'
+        });
+      }
+    }
+
+    function easeOutCubic(t) {
+      return 1 - Math.pow(1 - t, 3);
+    }
+
+    function renderLoop(now) {
+      const elapsed = now - startTime;
+
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, width, height);
+
+      const assembled = elapsed >= maxRevealTime;
+      const postTime = Math.max(0, elapsed - maxRevealTime);
+
+      // ЭТАП 3: Живое биение сердца каждые 1.2 секунды
+      let beatScale = 1;
+      let beatGlow = 0;
+      let waveRadius = -1;
+
+      if (assembled) {
+        const beatPeriod = 1200;
+        const beatIndex = Math.floor(postTime / beatPeriod);
+        const beatProgress = (postTime % beatPeriod) / beatPeriod;
+
+        const pulse1 = Math.exp(-Math.pow((beatProgress - 0.08) / 0.06, 2));
+        const pulse2 = Math.exp(-Math.pow((beatProgress - 0.24) / 0.07, 2)) * 0.65;
+        const pulse = pulse1 + pulse2;
+
+        beatScale = 1 + pulse * 0.042;
+        beatGlow = pulse;
+
+        if (beatProgress < 0.55) {
+          waveRadius = (beatProgress / 0.55) * (heartScale * 22);
+        }
+
+        if (beatIndex !== lastBeatIndex) {
+          lastBeatIndex = beatIndex;
+          spawnHeartSparks(14);
+        }
+      }
+
+      // Фоновое неоновое свечение
+      const bgGlowRadius = heartScale * 15 * beatScale;
+      const radGrad = ctx.createRadialGradient(centerX, centerY, 10, centerX, centerY, bgGlowRadius);
+      radGrad.addColorStop(0, `rgba(255, 42, 85, ${0.11 + beatGlow * 0.12})`);
+      radGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = radGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i < words.length; i++) {
+        const w = words[i];
+        const localTime = elapsed - w.revealDelay;
+        if (localTime <= 0) continue;
+
+        const progress = Math.min(1, localTime / 450);
+        const eased = easeOutCubic(progress);
+
+        const floatX = assembled ? Math.sin(now * 0.0018 + w.phase) * w.ampX : 0;
+        const floatY = assembled ? Math.cos(now * 0.0015 + w.phase) * w.ampY : 0;
+
+        const relX = (w.x - centerX) * beatScale + centerX + floatX;
+        const relY = (w.y - centerY) * beatScale + centerY + floatY;
+
+        const dx = relX - pointer.x;
+        const dy = relY - pointer.y;
+        const dist = Math.hypot(dx, dy);
+        const interactRadius = 70;
+
+        if (dist < interactRadius) {
+          const force = 1 - dist / interactRadius;
+          const angle = Math.atan2(dy, dx);
+          w.offsetX += (Math.cos(angle) * force * 13 - w.offsetX) * 0.22;
+          w.offsetY += (Math.sin(angle) * force * 13 - w.offsetY) * 0.22;
+          w.glowBoost = Math.max(w.glowBoost, force);
+        } else {
+          w.offsetX *= 0.88;
+          w.offsetY *= 0.88;
+          w.glowBoost *= 0.9;
+        }
+
+        let waveBoost = 0;
+        if (waveRadius > 0) {
+          const distFromCenter = Math.hypot(w.x - centerX, w.y - centerY);
+          const diff = Math.abs(distFromCenter - waveRadius);
+          if (diff < 34) {
+            waveBoost = (1 - diff / 34) * 0.9;
+          }
+        }
+
+        const drawX = relX + w.offsetX;
+        const drawY = relY + w.offsetY;
+        const scalePop = (0.68 + 0.32 * eased) * (1 + w.glowBoost * 0.15 + waveBoost * 0.09);
+
+        ctx.save();
+        ctx.translate(drawX, drawY);
+        ctx.scale(scalePop, scalePop);
+        ctx.globalAlpha = eased;
+
+        ctx.font = `500 ${w.fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+
+        const totalGlow = (w.isContour ? 8 : 4) + beatGlow * 10 + w.glowBoost * 15 + waveBoost * 13;
+        ctx.shadowColor = (w.glowBoost > 0.3 || waveBoost > 0.4) ? '#ffffff' : '#ff2a55';
+        ctx.shadowBlur = totalGlow;
+        ctx.fillStyle = (w.glowBoost > 0.45 || waveBoost > 0.55) ? '#ffffff' : w.color;
+
+        ctx.fillText(w.text, 0, 0);
+        ctx.restore();
+      }
+
+      // Центральное имя "Аделя ❤️"
+      const nameAppearTime = maxRevealTime - 450;
+      if (elapsed > nameAppearTime) {
+        const np = Math.min(1, (elapsed - nameAppearTime) / 700);
+        const ne = easeOutCubic(np);
+        const nameY = centerY + heartScale * 1.15;
+        const nameFontSize = width < 600 ? Math.max(21, width * 0.065) : 34;
+
+        ctx.save();
+        ctx.translate(centerX, nameY);
+        ctx.scale((0.82 + 0.18 * ne) * (1 + beatGlow * 0.05), (0.82 + 0.18 * ne) * (1 + beatGlow * 0.05));
+        ctx.globalAlpha = ne;
+        ctx.font = `700 ${nameFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+        ctx.shadowColor = '#ff2a55';
+        ctx.shadowBlur = 16 + beatGlow * 18;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('Аделя ❤️', 0, 0);
+        ctx.restore();
+      }
+
+      // Подпись автора "от Байеля" внизу экрана
+      if (elapsed > maxRevealTime - 200) {
+        const ap = Math.min(1, (elapsed - (maxRevealTime - 200)) / 800);
+        ctx.save();
+        ctx.globalAlpha = ap * 0.88;
+        ctx.font = `500 ${width < 600 ? 13 : 15}px "JetBrains Mono", "Consolas", monospace`;
+        ctx.shadowColor = '#ff2a55';
+        ctx.shadowBlur = 8;
+        ctx.fillStyle = '#ffb3c1';
+        ctx.fillText('от Байеля', centerX, height - Math.max(28, height * 0.045));
+        ctx.restore();
+      }
+
+      // Искры
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        s.x += s.vx;
+        s.y += s.vy;
+        s.alpha -= 0.016;
+
+        if (s.alpha <= 0) {
+          sparks.splice(i, 1);
+          continue;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = s.alpha;
+        ctx.fillStyle = s.color;
+        ctx.shadowColor = s.color;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+  </script>
+</body>
+</html>
